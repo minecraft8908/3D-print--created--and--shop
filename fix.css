@@ -1,0 +1,2 @@
+// Fix shape-selection hitboxes and ensure WebGL canvas is visible
+#viewer canvas{display:block;width:100%!important;height:100%!important}.shape-btn{cursor:pointer}.shape-btn:active{transform:scale(.98)}
