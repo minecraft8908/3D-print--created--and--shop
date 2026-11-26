@@ -7,264 +7,44 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#111827');
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1000);
 camera.position.set(82, 72, 96);
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.domElement.style.touchAction = 'none';
 viewer.appendChild(renderer.domElement);
-
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.07;
 controls.target.set(0, 0, 0);
-controls.minDistance = 25;
-controls.maxDistance = 240;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x47546a, 2));
-const keyLight = new THREE.DirectionalLight(0xffffff, 3);
-keyLight.position.set(50, 90, 60);
-scene.add(keyLight);
-const fillLight = new THREE.DirectionalLight(0xffffff, 1.3);
-fillLight.position.set(-50, 30, -40);
-scene.add(fillLight);
+const light = new THREE.DirectionalLight(0xffffff, 3);
+light.position.set(50, 90, 60); scene.add(light);
 const grid = new THREE.GridHelper(180, 18, 0x526378, 0x273446);
-grid.position.y = -0.5;
-scene.add(grid);
-
-const modelRoot = new THREE.Group();
-scene.add(modelRoot);
-const widthControl = document.querySelector('#width');
-const depthControl = document.querySelector('#depth');
-const heightControl = document.querySelector('#thickness');
-const colorControl = document.querySelector('#color');
-const fileInput = document.querySelector('#model-file');
-const form = document.querySelector('form[name="wycena-3d"]');
-const projectCards = [...document.querySelectorAll('.project-card')];
-let projectId = 'keychain';
-let selectedPartId = null;
-let parts = [];
-let currentDownloadUrl = null;
-
-const projectFactories = {
-  keychain: () => [
-    { id: 'plate', name: 'Płytka breloka', type: 'rounded', width: 42, depth: 26, height: 5, x: 0, y: 2.5, z: 0, color: '#b8f36b' },
-    { id: 'ring', name: 'Kółko', type: 'ring', width: 10, depth: 10, height: 2, x: -18, y: 5.2, z: 0, color: '#5de6ff' }
-  ],
-  house: () => [
-    { id: 'body', name: 'Ściany domku', type: 'box', width: 34, depth: 28, height: 22, x: 0, y: 11, z: 0, color: '#ffb454' },
-    { id: 'roof', name: 'Dach', type: 'triangle', width: 42, depth: 32, height: 12, x: 0, y: 28, z: 0, color: '#ff7ec7' },
-    { id: 'door', name: 'Drzwi', type: 'box', width: 9, depth: 2, height: 13, x: 0, y: 6.5, z: 15, color: '#5de6ff' }
-  ],
-  planter: () => [
-    { id: 'pot', name: 'Doniczka', type: 'cylinder', width: 32, depth: 32, height: 28, x: 0, y: 14, z: 0, color: '#8df0c6' },
-    { id: 'rim', name: 'Obręcz doniczki', type: 'ring', width: 36, depth: 36, height: 3, x: 0, y: 27, z: 0, color: '#b8f36b' }
-  ],
-  coaster: () => [
-    { id: 'base', name: 'Podstawka', type: 'cylinder', width: 64, depth: 64, height: 5, x: 0, y: 2.5, z: 0, color: '#5de6ff' },
-    { id: 'accent', name: 'Wypukły środek', type: 'cylinder', width: 34, depth: 34, height: 2, x: 0, y: 6, z: 0, color: '#b8f36b' }
-  ]
-};
-const projectNames = { keychain: 'BRELOK', house: 'DOMEK', planter: 'DONICZKA', coaster: 'PODSTAWKA' };
-
-function roundedGeometry(width, depth, height) {
-  const radius = Math.min(width, depth) * 0.12;
-  const shape = new THREE.Shape();
-  shape.moveTo(-width / 2 + radius, -depth / 2);
-  shape.lineTo(width / 2 - radius, -depth / 2);
-  shape.quadraticCurveTo(width / 2, -depth / 2, width / 2, -depth / 2 + radius);
-  shape.lineTo(width / 2, depth / 2 - radius);
-  shape.quadraticCurveTo(width / 2, depth / 2, width / 2 - radius, depth / 2);
-  shape.lineTo(-width / 2 + radius, depth / 2);
-  shape.quadraticCurveTo(-width / 2, depth / 2, -width / 2, depth / 2 - radius);
-  shape.lineTo(-width / 2, -depth / 2 + radius);
-  shape.quadraticCurveTo(-width / 2, -depth / 2, -width / 2 + radius, -depth / 2);
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false, curveSegments: 10 });
-  geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, -height / 2, 0);
-  return geometry;
-}
-function triangleGeometry(width, depth, height) {
-  const shape = new THREE.Shape();
-  shape.moveTo(-width / 2, -depth / 2);
-  shape.lineTo(width / 2, -depth / 2);
-  shape.lineTo(0, depth / 2);
-  shape.closePath();
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-  geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, -height / 2, 0);
-  return geometry;
-}
-function geometryFor(part) {
-  switch (part.type) {
-    case 'rounded': return roundedGeometry(part.width, part.depth, part.height);
-    case 'cylinder': return new THREE.CylinderGeometry(part.width / 2, part.depth / 2, part.height, 48);
-    case 'ring': return new THREE.TorusGeometry(Math.max(1, Math.min(part.width, part.depth) / 2 - 1), Math.max(0.8, part.height / 2), 12, 40);
-    case 'triangle': return triangleGeometry(part.width, part.depth, part.height);
-    default: return new THREE.BoxGeometry(part.width, part.height, part.depth);
-  }
-}
-function disposeModel() {
-  for (const child of [...modelRoot.children]) {
-    child.geometry.dispose();
-    child.material.dispose();
-  }
-  modelRoot.clear();
-}
-function renderModel() {
-  disposeModel();
-  for (const part of parts) {
-    const material = new THREE.MeshStandardMaterial({ color: part.color, roughness: 0.48, metalness: 0.04 });
-    if (part.id === selectedPartId) {
-      material.emissive.set(part.color);
-      material.emissiveIntensity = 0.16;
-    }
-    const mesh = new THREE.Mesh(geometryFor(part), material);
-    mesh.position.set(part.x, part.y, part.z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.partId = part.id;
-    part.mesh = mesh;
-    modelRoot.add(mesh);
-  }
-  updateSelectionControls();
-  updateFileName();
-}
-function selectProject(id) {
-  projectId = id;
-  parts = projectFactories[id]();
-  selectedPartId = parts[0]?.id ?? null;
-  projectCards.forEach(card => card.classList.toggle('active', card.dataset.project === id));
-  document.querySelector('#model-name').textContent = projectNames[id];
-  document.querySelector('#selected-project-label').textContent = `${projectNames[id]} — kliknij część, aby edytować`;
-  renderModel();
-  fitCamera();
-}
-function updateSelectionControls() {
-  const part = parts.find(item => item.id === selectedPartId);
-  const controls = [
-    [widthControl, '#width-value', part?.width],
-    [depthControl, '#depth-value', part?.depth],
-    [heightControl, '#thickness-value', part?.height]
-  ];
-  controls.forEach(([input, output, value]) => {
-    input.disabled = !part;
-    if (part) input.value = Math.max(Number(input.min), Math.min(Number(input.max), value));
-    document.querySelector(output).value = part ? `${value} mm` : '—';
-  });
-  colorControl.disabled = !part;
-  if (part) colorControl.value = part.color;
-  document.querySelector('#selection-help').textContent = part
-    ? `Edytujesz: ${part.name}. Kliknij inną część modelu, aby ją wybrać.`
-    : 'Kliknij część modelu w podglądzie, aby ją edytować.';
-  document.querySelector('#dimensions').textContent = part
-    ? `${part.width} × ${part.depth} × ${part.height} mm`
-    : 'Wymiary elementu';
-  document.querySelectorAll('.swatch').forEach(button => button.classList.toggle('active', button.dataset.color === part?.color));
-}
-function updateSelectedPart(field, value) {
-  const part = parts.find(item => item.id === selectedPartId);
-  if (!part) return;
-  part[field] = field === 'color' ? value : Number(value);
-  renderModel();
-}
-function fitCamera() {
-  const box = new THREE.Box3().setFromObject(modelRoot);
-  if (box.isEmpty()) return;
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  controls.target.copy(center);
-  const maxDimension = Math.max(size.x, size.y, size.z, 20);
-  camera.position.set(center.x + maxDimension * 1.5, center.y + maxDimension * 1.15, center.z + maxDimension * 1.7);
-  camera.near = Math.max(0.1, maxDimension / 100);
-  camera.far = maxDimension * 20;
-  camera.updateProjectionMatrix();
-  controls.minDistance = maxDimension * 0.8;
-  controls.maxDistance = maxDimension * 8;
-  controls.update();
-}
-function exportStl() {
-  modelRoot.updateMatrixWorld(true);
-  const exporter = new STLExporter();
-  const data = exporter.parse(modelRoot, { binary: true });
-  return new Blob([data], { type: 'model/stl' });
-}
-function updateFileName() {
-  document.querySelector('#file-name').textContent = `${projectId}-forma.stl — gotowy do wysłania`;
-}
-function downloadStl() {
-  try {
-    const blob = exportStl();
-    if (!blob.size) throw new Error('Eksportowany plik jest pusty.');
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${projectId}-forma.stl`;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-  } catch (error) {
-    console.error('Nie udało się wygenerować pliku STL:', error);
-    alert('Nie udało się pobrać STL. Odśwież stronę i spróbuj ponownie.');
-  }
-}
-
-projectCards.forEach(card => card.addEventListener('click', () => selectProject(card.dataset.project)));
-[widthControl, depthControl, heightControl].forEach((input, index) => {
-  const field = ['width', 'depth', 'height'][index];
-  input.addEventListener('input', () => updateSelectedPart(field, input.value));
-});
-colorControl.addEventListener('input', () => updateSelectedPart('color', colorControl.value));
-document.querySelectorAll('.swatch').forEach(button => button.addEventListener('click', () => {
-  if (!selectedPartId) return;
-  colorControl.value = button.dataset.color;
-  updateSelectedPart('color', colorControl.value);
-}));
-document.querySelector('#reset').addEventListener('click', () => selectProject('keychain'));
-document.querySelector('#download').addEventListener('click', downloadStl);
-
-renderer.domElement.addEventListener('pointerup', event => {
-  const bounds = renderer.domElement.getBoundingClientRect();
-  const pointer = new THREE.Vector2(
-    ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
-    -((event.clientY - bounds.top) / bounds.height) * 2 + 1
-  );
-  const raycaster = new THREE.Raycaster();
-  raycaster.setFromCamera(pointer, camera);
-  const hit = raycaster.intersectObjects(modelRoot.children, false)[0];
-  if (!hit) return;
-  selectedPartId = hit.object.userData.partId;
-  renderModel();
-});
-form.addEventListener('submit', event => {
-  event.preventDefault();
-  try {
-    const blob = exportStl();
-    const file = new File([blob], `${projectId}-forma.stl`, { type: 'model/stl' });
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    fileInput.files = transfer.files;
-    form.submit();
-  } catch (error) {
-    console.error('Nie udało się przygotować STL do formularza:', error);
-    alert('Nie udało się przygotować modelu. Spróbuj ponownie.');
-  }
-});
-function resize() {
-  const width = Math.max(viewer.clientWidth, 1);
-  const height = Math.max(viewer.clientHeight, 1);
-  camera.aspect = width / height;
-  camera.updateProjectionMatrix();
-  renderer.setSize(width, height, false);
-}
-new ResizeObserver(resize).observe(viewer);
-function animate() {
-  requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
-}
-selectProject(projectId);
-resize();
-animate();
+grid.position.y = -0.5; scene.add(grid);
+const root = new THREE.Group(); scene.add(root);
+const width = document.querySelector('#width'), depth = document.querySelector('#depth'), height = document.querySelector('#thickness'), color = document.querySelector('#color');
+const picker = document.querySelector('.shape-picker'), form = document.querySelector('form[name="wycena-3d"]'), fileInput = document.querySelector('#model-file');
+let preset = 'tag', selectedId = null, nextId = 1;
+const shapes = [];
+function roundedPlate(w,d,h,r=3){const s=new THREE.Shape();r=Math.min(r,w/4,d/4);s.moveTo(-w/2+r,-d/2);s.lineTo(w/2-r,-d/2);s.quadraticCurveTo(w/2,-d/2,w/2,-d/2+r);s.lineTo(w/2,d/2-r);s.quadraticCurveTo(w/2,d/2,w/2-r,d/2);s.lineTo(-w/2+r,d/2);s.quadraticCurveTo(-w/2,d/2,-w/2,d/2-r);s.lineTo(-w/2,-d/2+r);s.quadraticCurveTo(-w/2,-d/2,-w/2+r,-d/2);const g=new THREE.ExtrudeGeometry(s,{depth:h,bevelEnabled:false});g.rotateX(-Math.PI/2);g.translate(0,-h/2,0);return g;}
+function geometryFor(s){if(s.type==='box')return new THREE.BoxGeometry(s.width,s.height,s.depth);if(s.type==='cylinder')return new THREE.CylinderGeometry(s.width/2,s.width/2,s.height,48);if(s.type==='sphere')return new THREE.SphereGeometry(1,32,24).scale(s.width/2,s.height/2,s.depth/2);if(s.type==='triangle'){const sh=new THREE.Shape();sh.moveTo(-s.width/2,-s.depth/2);sh.lineTo(s.width/2,-s.depth/2);sh.lineTo(0,s.depth/2);sh.closePath();const g=new THREE.ExtrudeGeometry(sh,{depth:s.height,bevelEnabled:false});g.rotateX(-Math.PI/2);g.translate(0,-s.height/2,0);return g;}const sh=new THREE.Shape();sh.moveTo(0,s.depth/2);sh.bezierCurveTo(s.width*.48,s.depth*.45,s.width*.58,-s.depth*.2,0,-s.depth/2);sh.bezierCurveTo(-s.width*.58,-s.depth*.2,-s.width*.48,s.depth*.45,0,s.depth/2);const g=new THREE.ExtrudeGeometry(sh,{depth:s.height,bevelEnabled:false,curveSegments:16});g.rotateX(-Math.PI/2);g.translate(0,-s.height/2,0);return g;}
+function addMesh(g,y,c=color.value,id=null){const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c,roughness:.48}));m.position.y=y;m.castShadow=true;m.receiveShadow=true;if(id)m.userData.shapeId=id;root.add(m);return m;}
+function dispose(){for(const m of [...root.children]){m.geometry.dispose();m.material.dispose();}root.clear();}
+function base(){const w=60,d=38,t=5;if(preset==='coaster')addMesh(new THREE.CylinderGeometry(w/2,w/2,t,64),0);else{addMesh(roundedPlate(w,d,t,preset==='tag'?5:3),0);if(preset==='tag'){const loop=addMesh(new THREE.TorusGeometry(4,1,12,32),t/2+.5);loop.position.set(-w*.34,t/2+.5,0);loop.rotation.x=Math.PI/2;}}}
+function render(){dispose();base();for(const s of shapes){const m=addMesh(geometryFor(s),s.y,s.color,s.id);m.position.x=s.x;m.position.z=s.z;if(s.id===selectedId){m.material.emissive.set(s.color);m.material.emissiveIntensity=.2;}s.mesh=m;}updateEditor();}
+function updateEditor(){const s=shapes.find(x=>x.id===selectedId);for(const [input,key,out] of [[width,'width','#width-value'],[depth,'depth','#depth-value'],[height,'height','#thickness-value']]){input.disabled=!s;if(s)input.value=s[key];document.querySelector(out).value=s?`${s[key]} mm`:'—';}color.disabled=!s;if(s)color.value=s.color;document.querySelector('#selection-help').textContent=s?`Edytujesz: ${s.type}. Kliknij inną bryłę, aby ją zaznaczyć.`:'Kliknij bryłę w podglądzie, aby ją edytować.';document.querySelector('#dimensions').textContent=s?`${s.width} × ${s.depth} × ${s.height} mm`:'Wymiary modelu';document.querySelector('#model-name').textContent=preset==='tag'?'BRELOK':preset==='plate'?'TABLICZKA':'PODSTAWKA';}
+function updateSelected(key,value){const s=shapes.find(x=>x.id===selectedId);if(!s)return;s[key]=key==='color'?value:Number(value);render();}
+function exportBlob(){root.updateMatrixWorld(true);return new Blob([new STLExporter().parse(root,{binary:true})],{type:'model/stl'});}
+function download(){try{const blob=exportBlob();if(!blob.size)throw new Error('Empty STL');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`${preset}-forma.stl`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){console.error(e);alert('Nie udało się wygenerować STL. Spróbuj ponownie.');}}
+picker.querySelectorAll('[data-shape]').forEach(b=>b.addEventListener('click',()=>{const s={id:`shape-${nextId++}`,type:b.dataset.shape,width:14,depth:14,height:8,x:(shapes.length%4-1.5)*18,z:0,y:6.5,color:color.value};shapes.push(s);selectedId=s.id;render();}));
+for(const [input,key] of [[width,'width'],[depth,'depth'],[height,'height']])input.addEventListener('input',()=>updateSelected(key,input.value));
+color.addEventListener('input',()=>updateSelected('color',color.value));
+document.querySelectorAll('.swatch').forEach(b=>b.addEventListener('click',()=>{if(selectedId)updateSelected('color',b.dataset.color);}));
+document.querySelectorAll('.preset').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.preset').forEach(x=>x.classList.remove('active'));b.classList.add('active');preset=b.dataset.preset;render();}));
+document.querySelector('#remove-shape').addEventListener('click',()=>{const i=shapes.findIndex(s=>s.id===selectedId);if(i>=0)shapes.splice(i,1);selectedId=null;render();});
+document.querySelector('#reset').addEventListener('click',()=>{preset='tag';shapes.length=0;selectedId=null;nextId=1;width.value=14;depth.value=14;height.value=8;color.value='#b8f36b';document.querySelectorAll('.preset').forEach(b=>b.classList.toggle('active',b.dataset.preset==='tag'));render();});
+document.querySelector('#download').addEventListener('click',download);
+renderer.domElement.addEventListener('pointerup',e=>{const r=renderer.domElement.getBoundingClientRect(),p=new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),ray=new THREE.Raycaster();ray.setFromCamera(p,camera);const hit=ray.intersectObjects(root.children,false).find(x=>x.object.userData.shapeId);if(hit){selectedId=hit.object.userData.shapeId;render();}});
+form.addEventListener('submit',e=>{e.preventDefault();try{const file=new File([exportBlob()],`${preset}-forma.stl`,{type:'model/stl'}),dt=new DataTransfer();dt.items.add(file);fileInput.files=dt.files;HTMLFormElement.prototype.submit.call(form);}catch(err){console.error(err);alert('Nie udało się przygotować STL.');}});
+function resize(){const w=Math.max(viewer.clientWidth,1),h=Math.max(viewer.clientHeight,1);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);}new ResizeObserver(resize).observe(viewer);function animate(){requestAnimationFrame(animate);controls.update();renderer.render(scene,camera);}render();resize();animate();
